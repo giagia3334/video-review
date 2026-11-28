@@ -81,7 +81,9 @@
         v.stage === 'client' ? el('a', { class: 'btn sm', href: link(v), target: '_blank', rel: 'noopener', text: 'Open as client' }) : null,
         el('button', { class: 'btn sm', type: 'button', text: (open[v.id] ? 'Hide' : 'Show') + ' comments (' + cur.length + (todo ? ', ' + todo + ' open' : '') + ')', onclick: () => { open[v.id] = !open[v.id]; draw(); } }),
         el('button', { class: 'btn sm', type: 'button', text: 'Upload new version', onclick: () => versionSheet(v) }),
+        v.drive_url && /^https:\/\/drive\.google\.com\//.test(v.drive_url) ? el('a', { class: 'btn sm', href: v.drive_url, target: '_blank', rel: 'noopener', text: 'Open in Drive' }) : null,
         el('button', { class: 'btn sm ghost', type: 'button', text: 'Remove', onclick: () => removeSheet(v) })])];
+    if (cat(v) === 'approved' && !v.drive_url) kids.push(el('div', { class: 'muted small', style: 'margin-top:8px', text: v.drive_error ? 'Could not save to Drive yet: ' + v.drive_error : 'Saving the approved file to Google Drive. This takes a few minutes.' }));
     if (open[v.id]) kids.push(comments(v));
     return el('div', { class: 'vcard' }, kids);
   }
