@@ -81,3 +81,5 @@ label{display:block;font-size:13px;color:var(--muted);margin:0 0 4px}
 .cols .panel h2{margin-bottom:6px}.cols li{margin:4px 0}.cols ul{margin:8px 0 0;padding-left:18px;color:var(--muted)}
 .state{font-size:12px;font-weight:600;border-radius:4px;padding:1px 6px;margin-left:6px}
 .state.now{background:#e2f4ea;color:#17694a}.state.next{background:#edf1f3;color:#5f6e77}
+
+.done-box.info{background:#eaf6fb;color:#0f5e7e}

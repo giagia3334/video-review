@@ -16,7 +16,12 @@
 <script>
 (function () {
   const { rpc, fileUrl, clock, day, el, toast, store, STATUS } = vr;
-  const token = new URLSearchParams(location.search).get('v') || '';
+  const Q = new URLSearchParams(location.search);
+  const token = Q.get('v') || '', tkey = Q.get('k') || '', ekey = Q.get('e') || '', vid = Q.get('id') || '';
+  // Three ways in: a client link (?v=), the team reviewing a video (?k=&id=) and an editor looking at their own (?e=&id=).
+  const mode = tkey ? 'team' : ekey ? 'editor' : 'client';
+  let editorName = '';
+  const label = (v) => v.stage === 'draft' ? (v.status === 'changes' ? 'Sent back to editor' : 'Waiting for team review') : STATUS[v.status];
   const app = document.getElementById('app');
   let data = null, video = null, shownFile = null, hit = null, busy = false;
 
@@ -24,8 +29,16 @@
 
   async function load(first) {
     try {
-      const d = await rpc('vr_view', { p_token: token });
-      if (!d) return fail('This link does not work', 'Ask the team to send you the review link again.');
+      let d;
+      if (mode === 'client') d = await rpc('vr_view', { p_token: token });
+      else {
+        const l = await rpc(mode === 'team' ? 'vr_team_list' : 'vr_editor_list', { p_key: tkey || ekey });
+        if (l.error) return fail('This link does not work', 'Open the video again from your list.');
+        if (mode === 'editor') { editorName = l.name; me = l.name; }
+        const v = l.videos.find((x) => x.id === vid); d = v ? { video: v, comments: v.comments } : null;
+      }
+      if (!d) return fail('This link does not work', mode === 'client' ? 'Ask the team to send you the review link again.' : 'Open the video again from your list.');
+      if (d.not_ready) return fail('This video is not ready yet', 'The team is still working on it. You will get a message when it is ready to review.');
       data = d; first ? build() : refresh();
     } catch (e) { if (first) fail('The video did not load', 'Check your connection and reload this page.'); }
   }
@@ -48,19 +61,20 @@
           el('button', { class: 'btn primary add', id: 'add', type: 'button', onclick: () => compose() })]),
         el('div', { class: 'panel' }, [
           el('h2', { text: 'Comments' }),
-          el('p', { class: 'muted small', id: 'hint', text: 'Pause where something should change and add a comment. It is saved with that moment of the video.' }),
+          el('p', { class: 'muted small', id: 'hint', text: mode === 'client' ? 'Pause where something should change and add a comment. It is saved with that moment of the video.' : 'Pause and comment on the exact moment. Notes marked Internal stay between the team and the editor.' }),
           el('div', { class: 'clist', id: 'list' })])]),
       el('div', { class: 'bar', id: 'bar' }));
     refresh(); drawWho();
-    if (!me) askName(true);
+    if (!me && mode !== 'editor') askName(true);
   }
 
   function refresh() {
     const v = data.video;
     document.getElementById('client').textContent = v.client + ' · Version ' + v.version;
     document.getElementById('title').textContent = v.title;
-    const pill = document.getElementById('pill'); pill.className = 'pill ' + v.status; pill.textContent = STATUS[v.status];
+    const pill = document.getElementById('pill'); pill.className = 'pill ' + v.status; pill.textContent = label(v);
     const note = document.getElementById('note'); note.hidden = !v.note; note.textContent = v.note || '';
+    if (mode !== 'client') document.getElementById('client').textContent = v.client + ' · Version ' + v.version + (v.editor ? ' · edited by ' + v.editor : '');
     if (shownFile !== v.file) { shownFile = v.file; video.src = fileUrl(v.file); }
     drawList(); drawMarks(); drawBar();
   }
@@ -88,7 +102,8 @@
     return el('div', { class: 'c' + (hit === c.id ? ' hit' : '') + (c.resolved ? ' done' : ''), id: 'c-' + c.id }, [
       el('div', { class: 'meta' }, [
         c.t != null ? el('button', { class: 'chip', type: 'button', text: clock(c.t), onclick: () => jump(c) }) : el('span', { class: 'chip', text: 'General' }),
-        el('span', { text: c.author }), c.role === 'team' ? el('span', { class: 'tag', text: 'Team' }) : null,
+        el('span', { text: c.author }), c.role === 'team' ? el('span', { class: 'tag', text: 'Team' }) : c.role === 'editor' ? el('span', { class: 'tag', text: 'Editor' }) : null,
+        c.internal && mode !== 'client' ? el('span', { text: 'Internal' }) : null,
         c.resolved ? el('span', { text: 'Done' }) : null]),
       el('div', { class: 'body', text: c.body })]);
   }
@@ -102,6 +117,18 @@
   function drawBar() {
     const v = data.video, bar = document.getElementById('bar');
     document.getElementById('add').hidden = false;
+    if (mode !== 'client') {
+      if (mode === 'team' && v.stage === 'draft' && v.status === 'waiting') {
+        bar.replaceChildren(el('div', { class: 'row' }, [
+          el('button', { class: 'btn warn', type: 'button', text: 'Send back to editor', onclick: () => review('changes') }),
+          el('button', { class: 'btn ok', type: 'button', text: 'Approve and send to client', onclick: () => review('approved') })]));
+      } else {
+        const t = v.stage === 'draft' ? (v.status === 'changes' ? (mode === 'editor' ? 'The team asked for changes. Upload a new version from your list.' : 'Sent back to the editor' + (v.reviewed_by ? ' by ' + v.reviewed_by : '') + '. Waiting for a new version.') : 'Waiting for the team to review this draft.')
+          : v.status === 'waiting' ? 'Sent to the client. Waiting for their answer.' : v.status === 'approved' ? 'The client approved this video' + (v.decided_at ? ' on ' + day(v.decided_at) : '') + '.' : 'The client asked for changes' + (v.decided_at ? ' on ' + day(v.decided_at) : '') + '.';
+        bar.replaceChildren(el('div', { class: 'done-box ' + (v.status === 'approved' && v.stage === 'client' ? 'approved' : v.status === 'changes' ? 'changes' : 'info'), text: t }));
+      }
+      return;
+    }
     if (v.status === 'waiting') {
       bar.replaceChildren(el('div', { class: 'row' }, [
         el('button', { class: 'btn warn', type: 'button', text: 'Request changes', onclick: () => decide('changes') }),
@@ -131,11 +158,12 @@
   }
   // The reviewer's name is asked once and kept on this device (browser storage plus a one-year cookie as a backup).
   const cookieName = () => { const m = document.cookie.match(/(?:^|; )vr_name=([^;]*)/); try { return m ? decodeURIComponent(m[1]) : ''; } catch (e) { return ''; } };
-  let me = store.get('vr_name') || cookieName();
-  function setMe(n) { me = n; store.set('vr_name', n); try { document.cookie = 'vr_name=' + encodeURIComponent(n) + '; max-age=31536000; path=/; SameSite=Lax'; } catch (e) {} drawWho(); }
+  const nameKey = mode === 'team' ? 'vr_team_name' : 'vr_name';
+  let me = mode === 'editor' ? '' : (store.get(nameKey) || (mode === 'client' ? cookieName() : ''));
+  function setMe(n) { me = n; store.set(nameKey, n); if (mode !== 'client') { drawWho(); return; } try { document.cookie = 'vr_name=' + encodeURIComponent(n) + '; max-age=31536000; path=/; SameSite=Lax'; } catch (e) {} drawWho(); }
   function drawWho() {
     const w = document.getElementById('who'); if (!w) return;
-    w.replaceChildren(...(me ? [el('span', { text: 'Reviewing as ' + me + ' · ' }), el('button', { class: 'link', type: 'button', text: 'change', onclick: () => askName(false) })] : []));
+    w.replaceChildren(...(me ? [el('span', { text: 'Reviewing as ' + me + (mode === 'editor' ? '' : ' · ') }), mode === 'editor' ? '' : el('button', { class: 'link', type: 'button', text: 'change', onclick: () => askName(false) })] : []));
   }
   function askName(first, then) {
     const i = el('input', { type: 'text', id: 'f-name', maxlength: '80', autocomplete: 'name', placeholder: 'Dr. Smith' }); i.value = me;
@@ -156,12 +184,35 @@
     if (!me) return askName(true, compose);
     video.pause(); const t = Math.floor(video.currentTime * 10) / 10;
     const body = el('textarea', { id: 'f-body', maxlength: '2000', placeholder: 'Example: use the other take here' });
-    sheet('Comment at ' + clock(t), [el('div', { class: 'field' }, [el('label', { for: 'f-body', text: 'What should change at this moment?' }), body])], 'Save comment', 'primary', async () => {
+    const forClient = mode === 'team' && data.video.stage === 'client';
+    const vis = el('input', { type: 'checkbox', id: 'f-vis' }); vis.checked = true;
+    const kids = [el('div', { class: 'field' }, [el('label', { for: 'f-body', text: 'What should change at this moment?' }), body])];
+    if (forClient) kids.push(el('label', { for: 'f-vis', style: 'display:flex;gap:8px;align-items:center;margin-bottom:12px;color:inherit;font-size:15px' }, [vis, 'The client can see this comment']));
+    sheet('Comment at ' + clock(t), kids, 'Save comment', 'primary', async () => {
       if (!body.value.trim()) return 'Write your comment first.';
+      if (mode !== 'client') {
+        const d = mode === 'team' ? await rpc('vr_team_comment', { p_key: tkey, p_video: vid, p_t: t, p_body: body.value, p_author: me, p_internal: forClient ? !vis.checked : true })
+          : await rpc('vr_editor_comment', { p_key: ekey, p_video: vid, p_t: t, p_body: body.value });
+        if (d.error) return 'That did not save. Reload the page and try again.';
+        await load(false); toast('Comment saved'); return null;
+      }
       const e = apply(await rpc('vr_comment', { p_token: token, p_t: t, p_body: body.value, p_author: me }));
       if (e) return 'That did not save. Reload the page and try again.';
       toast('Comment saved');
     });
+  }
+  function review(kind) {
+    if (!me) return askName(true, () => review(kind));
+    const note = el('textarea', { id: 'f-note', maxlength: '2000', placeholder: kind === 'approved' ? 'Optional note for the editor' : 'Example: fix the captions at 0:12' });
+    const n = current().length;
+    sheet(kind === 'approved' ? 'Approve and send to the client?' : 'Send back to the editor', [
+      el('p', { class: 'muted', style: 'margin-bottom:12px', text: kind === 'approved' ? 'The client link opens with this version. Your internal notes stay hidden from the client.' : 'The editor sees your ' + n + (n === 1 ? ' comment' : ' comments') + ' and uploads a new version.' }),
+      el('div', { class: 'field' }, [el('label', { for: 'f-note', text: kind === 'approved' ? 'Note (optional)' : 'Anything else? (optional)' }), note])],
+      kind === 'approved' ? 'Approve and send' : 'Send back', kind === 'approved' ? 'ok' : 'primary', async () => {
+        const d = await rpc('vr_team_review', { p_key: tkey, p_video: vid, p_decision: kind, p_name: me, p_note: note.value });
+        if (d.error) return 'That did not save. Reload the page and try again.';
+        await load(false); toast(kind === 'approved' ? 'Sent to the client' : 'Sent back to the editor'); return null;
+      });
   }
   function decide(kind) {
     if (!me) return askName(true, () => decide(kind));
@@ -180,7 +231,7 @@
     });
   }
 
-  if (!token) fail('This link is incomplete', 'Open the full link the team sent you.');
+  if (mode === 'client' ? !token : !vid) fail('This link is incomplete', 'Open the full link the team sent you.');
   else { load(true); setInterval(() => { if (data && !busy && !document.querySelector('.sheet-bg') && !document.hidden) load(false); }, 25000); }
 })();
 </script>

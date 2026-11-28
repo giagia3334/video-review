@@ -7,15 +7,46 @@
     if (!r.ok) throw new Error('Request failed (' + r.status + ')');
     return r.json();
   }
-  const fileUrl = (p) => C.url + '/storage/v1/object/public/' + C.bucket + '/' + p.split('/').map(encodeURIComponent).join('/');
+  // Older test videos sit in the first storage; everything new is saved as "r2:<key>" in the video storage service.
+  const fileUrl = (p) => p.startsWith('r2:') ? C.media + '/v/' + p.slice(3) : C.url + '/storage/v1/object/public/' + C.bucket + '/' + p.split('/').map(encodeURIComponent).join('/');
+  const PART = 16 * 1024 * 1024, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function putPart(url, prefix, blob, onProgress) {
+    return new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest(); x.open('PUT', url); x.setRequestHeader('x-prefix', prefix); x.timeout = 300000;
+      x.upload.onprogress = (e) => onProgress(e.loaded);
+      x.onload = () => { if (x.status >= 200 && x.status < 300) { try { resolve(JSON.parse(x.responseText)); } catch (e) { reject(new Error('bad_answer')); } } else reject(new Error('part_' + x.status)); };
+      x.onerror = () => reject(new Error('network')); x.ontimeout = () => reject(new Error('timeout'));
+      x.send(blob);
+    });
+  }
+  // Sends the file in 16 MB parts. A part that fails is sent again (up to 5 times, waiting longer each time),
+  // so a dropped connection does not restart the whole upload. Resolves with the path to save in the database.
+  async function uploadBig(path, file, onProgress) {
+    const prefix = path.split('/')[0], ext = path.split('.').pop(), api = C.media + '/api/upload/';
+    const post = async (action, qs, body) => { const r = await fetch(api + action + qs, { method: 'POST', headers: { 'content-type': 'application/json', 'x-prefix': prefix }, body: JSON.stringify(body) });
+      if (r.status === 413) throw new Error('too_big'); if (!r.ok) throw new Error('upload_' + r.status); return r.json(); };
+    const { key, uploadId } = await post('start', '', { ext, size: file.size });
+    const qs = '?key=' + encodeURIComponent(key) + '&uploadId=' + encodeURIComponent(uploadId), parts = [], total = Math.max(1, Math.ceil(file.size / PART));
+    for (let n = 1; n <= total; n++) {
+      const blob = file.slice((n - 1) * PART, n * PART);
+      for (let attempt = 1; ; attempt++) {
+        try { parts.push(await putPart(api + 'part' + qs + '&n=' + n, prefix, blob, (sent) => onProgress && onProgress(((n - 1) * PART + sent) / file.size))); break; }
+        catch (e) { if (attempt >= 5) throw e; await sleep(1500 * attempt); }
+      }
+    }
+    await post('done', qs, { parts });
+    if (onProgress) onProgress(1);
+    return 'r2:' + key;
+  }
   function upload(path, file, onProgress) {
+    if (C.media) return uploadBig(path, file, onProgress);
     return new Promise((resolve, reject) => {
       const x = new XMLHttpRequest();
       x.open('POST', C.url + '/storage/v1/object/' + C.bucket + '/' + path);
       x.setRequestHeader('apikey', C.key); x.setRequestHeader('Authorization', 'Bearer ' + C.key);
       x.setRequestHeader('Content-Type', file.type || 'video/mp4'); x.setRequestHeader('x-upsert', 'false');
       x.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
-      x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error(x.status === 413 ? 'too_big' : 'upload_' + x.status)));
+      x.onload = () => (x.status >= 200 && x.status < 300 ? resolve(path) : reject(new Error(x.status === 413 ? 'too_big' : 'upload_' + x.status)));
       x.onerror = () => reject(new Error('network'));
       x.send(file);
     });

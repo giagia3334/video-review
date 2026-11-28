@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Video review · Editor</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Jost:wght@300;400;500&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%2362c0e0%27/%3E%3Cpath d=%27M12 9l12 7-12 7z%27 fill=%27%231c262c%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="wrap" id="app"><div class="center muted">Loading…</div></div>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  const { rpc, upload, clock, day, el, toast } = vr;
+  const key = new URLSearchParams(location.search).get('e') || '';
+  const app = document.getElementById('app');
+  const MAX = (window.VR.maxMb || 50) * 1024 * 1024;
+  let videos = [], clients = [], prefix = '', me = '', open = {};
+  const watch = (v) => new URL('review.html?e=' + key + '&id=' + v.id, location.href).href;
+  const fail = (t, s) => app.replaceChildren(el('div', { class: 'center' }, [el('div', {}, [el('h1', { text: t }), el('p', { class: 'muted', text: s })])]));
+  // What the editor has to do next, in plain words.
+  const state = (v) => v.stage === 'draft' ? (v.status === 'changes' ? ['changes', 'Changes needed'] : ['waiting', 'Team is reviewing']) : v.status === 'waiting' ? ['waiting', 'With the client'] : v.status === 'changes' ? ['changes', 'Client asked for changes'] : ['approved', 'Approved'];
+  const todo = (v) => v.status === 'changes';
+
+  async function load(first) {
+    try {
+      const d = await rpc('vr_editor_list', { p_key: key });
+      if (d.error) return fail('This upload link does not work', 'Ask Martha for your current link.');
+      videos = d.videos; clients = d.clients; prefix = d.upload_prefix; me = d.name; if (first) build(); draw();
+    } catch (e) { if (first) fail('The page did not load', 'Check your connection and reload.'); }
+  }
+  function build() {
+    document.title = me + ' · Drafts';
+    app.replaceChildren(
+      el('div', { class: 'brandbar' }, [el('img', { src: 'logo.svg', alt: 'Attention Driven Marketing' }), el('span', { class: 'eyebrow', text: 'Editor' })]),
+      el('div', { class: 'row', style: 'justify-content:space-between' }, [
+        el('div', {}, [el('h1', { text: me + ' drafts' }), el('p', { class: 'muted small', text: 'Upload a draft here. The team reviews it, then it goes to the client.' })]),
+        el('button', { class: 'btn primary', type: 'button', text: 'Upload a draft', onclick: addSheet })]),
+      el('div', { id: 'list', style: 'margin-top:16px' }));
+  }
+  function draw() {
+    const list = document.getElementById('list');
+    if (!videos.length) return list.replaceChildren(el('div', { class: 'empty', text: 'No drafts yet. Press "Upload a draft" to send your first one.' }));
+    const sorted = videos.slice().sort((a, b) => (todo(b) - todo(a)) || (a.updated_at < b.updated_at ? 1 : -1));
+    list.replaceChildren(...sorted.map(card));
+  }
+  function card(v) {
+    const [cls, text] = state(v), cur = v.comments.filter((c) => c.version === v.version && c.role !== 'editor');
+    const kids = [
+      el('div', { class: 'top' }, [el('div', { class: 'grow' }, [el('h2', { text: v.title }), el('div', { class: 'muted small', text: [v.client, 'Version ' + v.version, 'updated ' + day(v.updated_at)].join(' · ') })]),
+        el('span', { class: 'pill ' + cls, text })]),
+      el('div', { class: 'acts' }, [
+        el('a', { class: 'btn sm', href: watch(v), target: '_blank', rel: 'noopener', text: 'Watch with comments' }),
+        el('button', { class: 'btn sm', type: 'button', text: (open[v.id] ? 'Hide' : 'Show') + ' comments (' + cur.length + ')', onclick: () => { open[v.id] = !open[v.id]; draw(); } }),
+        el('button', { class: 'btn sm' + (todo(v) ? ' primary' : ''), type: 'button', text: 'Upload new version', onclick: () => versionSheet(v) })])];
+    if (open[v.id]) kids.push(el('div', { class: 'clist' }, v.comments.length ? v.comments.map((c) => el('div', { class: 'c' + (c.resolved ? ' done' : '') }, [
+      el('div', { class: 'meta' }, [el('span', { class: 'chip', text: clock(c.t) }), el('span', { text: c.author }),
+        c.role === 'team' ? el('span', { class: 'tag', text: 'Team' }) : c.role === 'client' ? el('span', { class: 'tag', text: 'Client' }) : null,
+        c.version !== v.version ? el('span', { text: 'v' + c.version }) : null]),
+      el('div', { class: 'body', text: c.body })])) : [el('p', { class: 'muted small', text: 'No comments yet.' })]));
+    return el('div', { class: 'vcard' }, kids);
+  }
+  function sheet(title, kids, okText, onOk) {
+    const err = el('div', { class: 'err', role: 'alert' }), ok = el('button', { class: 'btn primary', type: 'button', text: okText });
+    const bg = el('div', { class: 'sheet-bg' }, [el('div', { class: 'sheet', role: 'dialog', 'aria-label': title }, [el('h2', { text: title, style: 'margin-bottom:12px' }), ...kids, err,
+      el('div', { class: 'row', style: 'justify-content:flex-end' }, [el('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: () => { if (!ok.disabled) bg.remove(); } }), ok])])]);
+    ok.addEventListener('click', async () => {
+      err.textContent = ''; ok.disabled = true;
+      try { const m = await onOk(); if (m) err.textContent = m; else bg.remove(); } catch (e) { err.textContent = e.message === 'too_big' ? 'This file is too large for this test.' : 'The upload did not finish. Check your connection and press the button again.'; }
+      ok.disabled = false;
+    });
+    document.body.append(bg); const f = bg.querySelector('input[type=text]'); if (f) f.focus();
+  }
+  const field = (id, label, node) => el('div', { class: 'field' }, [el('label', { for: id, text: label }), node]);
+  const fileField = () => { const f = el('input', { type: 'file', id: 'f-file', accept: 'video/mp4,video/quicktime,video/webm' }); const p = el('div', { class: 'prog', hidden: true }, [el('i')]); const pt = el('div', { class: 'muted small' });
+    return { f, p, pt, node: el('div', { class: 'field' }, [el('label', { for: 'f-file', text: 'Video file (MP4 or MOV, up to ' + Math.round(MAX / 1048576) + ' MB)' }), f, p, pt]) }; };
+  async function send(ff) {
+    const file = ff.f.files[0]; if (!file) return { msg: 'Choose the video file.' };
+    if (file.size > MAX) return { msg: 'This file is ' + Math.round(file.size / 1048576) + ' MB. The limit is ' + Math.round(MAX / 1048576) + ' MB.' };
+    const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+    const path = prefix + '/' + crypto.randomUUID() + '.' + ext;
+    ff.p.hidden = false;
+    const saved = await upload(path, file, (x) => { ff.p.firstChild.style.width = Math.round(x * 100) + '%'; ff.pt.textContent = 'Uploading ' + Math.round(x * 100) + '%. Keep this page open.'; });
+    return { path: saved || path };
+  }
+  function addSheet() {
+    const client = el('input', { type: 'text', id: 'f-client', maxlength: '120', list: 'clients', placeholder: 'Wright/Naeger Dentistry' });
+    const dl = el('datalist', { id: 'clients' }, clients.map((c) => el('option', { value: c })));
+    const title = el('input', { type: 'text', id: 'f-title', maxlength: '200', placeholder: 'Dr. Naeger - TMD (Mobile)' });
+    const ff = fileField();
+    sheet('Upload a draft', [field('f-client', 'Client', client), dl, field('f-title', 'Video name', title), ff.node], 'Upload', async () => {
+      if (!client.value.trim() || !title.value.trim()) return 'Fill in the client and the video name.';
+      const s = await send(ff); if (s.msg) return s.msg;
+      const d = await rpc('vr_editor_add', { p_key: key, p_client: client.value, p_title: title.value, p_file: s.path, p_monday: null });
+      if (d.error) return 'The file uploaded but the draft was not saved. Press Upload again.';
+      await load(false); toast('Draft sent to the team');
+    });
+  }
+  function versionSheet(v) {
+    const ff = fileField();
+    sheet('New version of "' + v.title + '"', [el('p', { class: 'muted', style: 'margin-bottom:12px', text: 'This becomes version ' + (v.version + 1) + ' and goes to the team for review. Earlier comments stay visible.' }), ff.node], 'Upload version ' + (v.version + 1), async () => {
+      const s = await send(ff); if (s.msg) return s.msg;
+      const d = await rpc('vr_editor_version', { p_key: key, p_video: v.id, p_file: s.path });
+      if (d.error) return 'The file uploaded but the version was not saved. Press the button again.';
+      await load(false); toast('Version ' + d.version + ' sent to the team');
+    });
+  }
+  if (!key) fail('This upload link is incomplete', 'Open the full link Martha sent you.');
+  else { load(true); setInterval(() => { if (!document.querySelector('.sheet-bg') && !document.hidden) load(false); }, 30000); }
+})();
+</script>
+</body>
+</html>
