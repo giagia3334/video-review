@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Video review · Team</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%236ea8ff%27/%3E%3Cpath d=%27M12 9l12 7-12 7z%27 fill=%27%230e1116%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Jost:wght@300;400;500&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%2362c0e0%27/%3E%3Cpath d=%27M12 9l12 7-12 7z%27 fill=%27%231c262c%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -33,6 +33,7 @@
 
   function build() {
     app.replaceChildren(
+      el('div', { class: 'brandbar' }, [el('img', { src: 'logo.svg', alt: 'Attention Driven Marketing' }), el('span', { class: 'eyebrow', text: 'Team' })]),
       el('div', { class: 'row', style: 'justify-content:space-between' }, [
         el('div', {}, [el('h1', { text: 'Video review' }), el('p', { class: 'muted small', text: 'Send a video to a client, then see approvals and comments here.' })]),
         el('button', { class: 'btn primary', type: 'button', text: 'Add a video', onclick: addSheet })]),

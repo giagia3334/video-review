@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Video review</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%236ea8ff%27/%3E%3Cpath d=%27M12 9l12 7-12 7z%27 fill=%27%230e1116%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Jost:wght@300;400;500&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%2362c0e0%27/%3E%3Cpath d=%27M12 9l12 7-12 7z%27 fill=%27%231c262c%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -36,6 +36,7 @@
     video = el('video', { controls: true, playsinline: true, preload: 'metadata', id: 'player' });
     video.addEventListener('timeupdate', tick); video.addEventListener('loadedmetadata', () => { tick(); drawMarks(); });
     app.replaceChildren(
+      el('div', { class: 'brandbar' }, [el('img', { src: 'logo.svg', alt: 'Attention Driven Marketing' }), el('span', { class: 'muted small', id: 'who' })]),
       el('div', { class: 'rv-head' }, [
         el('div', {}, [el('div', { class: 'muted small', id: 'client' }), el('h1', { id: 'title' })]),
         el('span', { class: 'pill', id: 'pill' })]),
@@ -50,7 +51,8 @@
           el('p', { class: 'muted small', id: 'hint', text: 'Pause where something should change and add a comment. It is saved with that moment of the video.' }),
           el('div', { class: 'clist', id: 'list' })])]),
       el('div', { class: 'bar', id: 'bar' }));
-    refresh();
+    refresh(); drawWho();
+    if (!me) askName(true);
   }
 
   function refresh() {
@@ -127,35 +129,51 @@
     document.body.append(bg);
     const f = bg.querySelector('textarea,input'); if (f) f.focus();
   }
-  const nameField = () => { const i = el('input', { type: 'text', id: 'f-name', maxlength: '80', autocomplete: 'name', placeholder: 'Dr. Smith' }); i.value = store.get('vr_name'); return el('div', { class: 'field' }, [el('label', { for: 'f-name', text: 'Your name' }), i]); };
+  // The reviewer's name is asked once and kept on this device (browser storage plus a one-year cookie as a backup).
+  const cookieName = () => { const m = document.cookie.match(/(?:^|; )vr_name=([^;]*)/); try { return m ? decodeURIComponent(m[1]) : ''; } catch (e) { return ''; } };
+  let me = store.get('vr_name') || cookieName();
+  function setMe(n) { me = n; store.set('vr_name', n); try { document.cookie = 'vr_name=' + encodeURIComponent(n) + '; max-age=31536000; path=/; SameSite=Lax'; } catch (e) {} drawWho(); }
+  function drawWho() {
+    const w = document.getElementById('who'); if (!w) return;
+    w.replaceChildren(...(me ? [el('span', { text: 'Reviewing as ' + me + ' · ' }), el('button', { class: 'link', type: 'button', text: 'change', onclick: () => askName(false) })] : []));
+  }
+  function askName(first, then) {
+    const i = el('input', { type: 'text', id: 'f-name', maxlength: '80', autocomplete: 'name', placeholder: 'Dr. Smith' }); i.value = me;
+    const err = el('div', { class: 'err', role: 'alert' });
+    const go = () => { const n = i.value.trim(); if (!n) { err.textContent = 'Type your name to continue.'; return; } setMe(n); bg.remove(); if (then) then(); };
+    const bg = el('div', { class: 'sheet-bg' }, [el('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Your name' }, [
+      el('h2', { text: first ? 'Welcome! What is your name?' : 'Change your name', style: 'margin-bottom:8px' }),
+      el('p', { class: 'muted', style: 'margin-bottom:12px', text: 'The team sees it next to your comments. This device remembers it, so you only type it once.' }),
+      el('div', { class: 'field' }, [el('label', { for: 'f-name', text: 'Your name' }), i]), err,
+      el('div', { class: 'row', style: 'justify-content:flex-end' }, [first ? null : el('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: () => bg.remove() }),
+        el('button', { class: 'btn primary', type: 'button', text: 'Continue', onclick: go })])])]);
+    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    document.body.append(bg); i.focus();
+  }
   function apply(d) { if (d && d.error) return d.error; data = d; refresh(); return null; }
 
   function compose() {
+    if (!me) return askName(true, compose);
     video.pause(); const t = Math.floor(video.currentTime * 10) / 10;
-    const body = el('textarea', { id: 'f-body', maxlength: '2000', placeholder: 'Example: use the other take here' }), nf = nameField();
-    sheet('Comment at ' + clock(t), [el('div', { class: 'field' }, [el('label', { for: 'f-body', text: 'What should change at this moment?' }), body]), nf], 'Save comment', 'primary', async () => {
-      const name = nf.querySelector('input').value.trim();
+    const body = el('textarea', { id: 'f-body', maxlength: '2000', placeholder: 'Example: use the other take here' });
+    sheet('Comment at ' + clock(t), [el('div', { class: 'field' }, [el('label', { for: 'f-body', text: 'What should change at this moment?' }), body])], 'Save comment', 'primary', async () => {
       if (!body.value.trim()) return 'Write your comment first.';
-      if (!name) return 'Add your name so the team knows who wrote this.';
-      store.set('vr_name', name);
-      const e = apply(await rpc('vr_comment', { p_token: token, p_t: t, p_body: body.value, p_author: name }));
+      const e = apply(await rpc('vr_comment', { p_token: token, p_t: t, p_body: body.value, p_author: me }));
       if (e) return 'That did not save. Reload the page and try again.';
       toast('Comment saved');
     });
   }
   function decide(kind) {
-    const nf = nameField(), mine = current().filter((c) => c.role === 'client').length;
+    if (!me) return askName(true, () => decide(kind));
+    const mine = current().filter((c) => c.role === 'client').length;
     const note = el('textarea', { id: 'f-note', maxlength: '2000', placeholder: 'Example: please shorten the ending' });
     const kids = kind === 'approved'
-      ? [el('p', { class: 'muted', style: 'margin-bottom:12px', text: 'This tells the team the video is final and can be published.' }), nf]
+      ? [el('p', { class: 'muted', style: 'margin-bottom:12px', text: 'This tells the team the video is final and can be published.' })]
       : [el('p', { class: 'muted', style: 'margin-bottom:12px', text: mine ? 'Your ' + mine + (mine === 1 ? ' comment goes' : ' comments go') + ' to the team. Add anything else below.' : 'Tell the team what to change.' }),
-         el('div', { class: 'field' }, [el('label', { for: 'f-note', text: mine ? 'Anything else? (optional)' : 'What should change?' }), note]), nf];
+         el('div', { class: 'field' }, [el('label', { for: 'f-note', text: mine ? 'Anything else? (optional)' : 'What should change?' }), note])];
     sheet(kind === 'approved' ? 'Approve this video?' : 'Request changes', kids, kind === 'approved' ? 'Approve' : 'Send to the team', kind === 'approved' ? 'ok' : 'primary', async () => {
-      const name = nf.querySelector('input').value.trim();
       if (kind === 'changes' && !mine && !note.value.trim()) return 'Write what should change, or add a comment on the video first.';
-      if (!name) return 'Add your name so the team knows who answered.';
-      store.set('vr_name', name);
-      const d = await rpc('vr_decide', { p_token: token, p_decision: kind, p_name: name, p_note: kind === 'changes' ? note.value : null });
+      const d = await rpc('vr_decide', { p_token: token, p_decision: kind, p_name: me, p_note: kind === 'changes' ? note.value : null });
       if (d && d.error === 'already_decided') { await load(false); return null; }
       const e = apply(d); if (e) return 'That did not save. Reload the page and try again.';
       toast(kind === 'approved' ? 'Approved. Thank you!' : 'Sent to the team');
