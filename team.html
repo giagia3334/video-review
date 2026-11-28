@@ -54,6 +54,7 @@
   function card(v) {
     const cur = v.comments.filter((c) => c.version === v.version), todo = cur.filter((c) => c.role === 'client' && !c.resolved).length;
     const sub = [v.client, 'Version ' + v.version, 'sent ' + day(v.created_at)];
+    if (v.monday_item_id) sub.push('linked to monday');
     if (v.status !== 'waiting' && v.decided_at) sub.push((v.decided_by || 'Client') + ' answered ' + day(v.decided_at));
     const kids = [
       el('div', { class: 'top' }, [el('div', { class: 'grow' }, [el('h2', { text: v.title }), el('div', { class: 'muted small', text: sub.join(' · ') })]),
@@ -116,10 +117,13 @@
     const title = el('input', { type: 'text', id: 'f-title', maxlength: '200', placeholder: 'PT - Megan (Mobile)' });
     const note = el('textarea', { id: 'f-note', maxlength: '1000', placeholder: 'Optional. Shown above the video.' });
     const ff = fileField();
-    sheet('Add a video', [field('f-client', 'Client', client), dl, field('f-title', 'Video name', title), ff.node, field('f-note', 'Message to the client', note)], 'Upload and create link', async () => {
+    const mon = el('input', { type: 'text', id: 'f-monday', maxlength: '300', placeholder: 'Optional. Paste the link of the video\'s row on monday.' });
+    sheet('Add a video', [field('f-client', 'Client', client), dl, field('f-title', 'Video name', title), ff.node, field('f-note', 'Message to the client', note), field('f-monday', 'monday item link', mon)], 'Upload and create link', async () => {
       if (!client.value.trim() || !title.value.trim()) return 'Fill in the client and the video name.';
+      const mv = mon.value.trim(), mm = mv.match(/pulses\/(\d+)/) || mv.match(/^(\d{6,})$/);
+      if (mv && !mm) return 'The monday link should look like …/boards/123/pulses/456. Paste it again or leave it empty.';
       const s = await send(ff); if (s.msg) return s.msg;
-      const d = await rpc('vr_team_add', { p_key: key, p_client: client.value, p_title: title.value, p_file: s.path, p_note: note.value, p_monday: null });
+      const d = await rpc('vr_team_add', { p_key: key, p_client: client.value, p_title: title.value, p_file: s.path, p_note: note.value, p_monday: mm ? Number(mm[1]) : null });
       if (d.error) return 'The video uploaded but the link was not created. Try again.';
       await load(false); toast('Video added. Copy the client link from its card.');
     });
