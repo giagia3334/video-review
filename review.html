@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Video review</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%236ea8ff%27/%3E%3Cpath d=%27M12 9l12 7-12 7z%27 fill=%27%230e1116%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="wrap" id="app"><div class="center muted">Loading your video…</div></div>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  const { rpc, fileUrl, clock, day, el, toast, store, STATUS } = vr;
+  const token = new URLSearchParams(location.search).get('v') || '';
+  const app = document.getElementById('app');
+  let data = null, video = null, shownFile = null, hit = null, busy = false;
+
+  const fail = (title, text) => { app.replaceChildren(el('div', { class: 'center' }, [el('div', {}, [el('h1', { text: title }), el('p', { class: 'muted', text })])])); };
+
+  async function load(first) {
+    try {
+      const d = await rpc('vr_view', { p_token: token });
+      if (!d) return fail('This link does not work', 'Ask the team to send you the review link again.');
+      data = d; first ? build() : refresh();
+    } catch (e) { if (first) fail('The video did not load', 'Check your connection and reload this page.'); }
+  }
+
+  function build() {
+    const v = data.video;
+    document.title = v.title + ' · Video review';
+    video = el('video', { controls: true, playsinline: true, preload: 'metadata', id: 'player' });
+    video.addEventListener('timeupdate', tick); video.addEventListener('loadedmetadata', () => { tick(); drawMarks(); });
+    app.replaceChildren(
+      el('div', { class: 'rv-head' }, [
+        el('div', {}, [el('div', { class: 'muted small', id: 'client' }), el('h1', { id: 'title' })]),
+        el('span', { class: 'pill', id: 'pill' })]),
+      el('div', { class: 'note', id: 'note', hidden: true }),
+      el('div', { class: 'rv-grid' }, [
+        el('div', {}, [
+          el('div', { class: 'player' }, [video]),
+          el('div', { class: 'track', id: 'track', onclick: seekTrack }, [el('i', { id: 'fill' })]),
+          el('button', { class: 'btn primary add', id: 'add', type: 'button', onclick: () => compose() })]),
+        el('div', { class: 'panel' }, [
+          el('h2', { text: 'Comments' }),
+          el('p', { class: 'muted small', id: 'hint', text: 'Pause where something should change and add a comment. It is saved with that moment of the video.' }),
+          el('div', { class: 'clist', id: 'list' })])]),
+      el('div', { class: 'bar', id: 'bar' }));
+    refresh();
+  }
+
+  function refresh() {
+    const v = data.video;
+    document.getElementById('client').textContent = v.client + ' · Version ' + v.version;
+    document.getElementById('title').textContent = v.title;
+    const pill = document.getElementById('pill'); pill.className = 'pill ' + v.status; pill.textContent = STATUS[v.status];
+    const note = document.getElementById('note'); note.hidden = !v.note; note.textContent = v.note || '';
+    if (shownFile !== v.file) { shownFile = v.file; video.src = fileUrl(v.file); }
+    drawList(); drawMarks(); drawBar();
+  }
+
+  function tick() {
+    const d = video.duration || 0;
+    document.getElementById('fill').style.width = d ? (video.currentTime / d * 100) + '%' : '0';
+    document.getElementById('add').textContent = 'Add a comment at ' + clock(video.currentTime);
+  }
+  function seekTrack(e) {
+    if (e.target.tagName === 'B' || !video.duration) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    video.currentTime = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * video.duration;
+  }
+  const current = () => data.comments.filter((c) => c.version === data.video.version);
+  function jump(c) { if (c.t != null) { video.currentTime = Number(c.t); video.pause(); } hit = c.id; drawList(); const n = document.getElementById('c-' + c.id); if (n) n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+
+  function drawMarks() {
+    const tr = document.getElementById('track'); tr.querySelectorAll('b').forEach((b) => b.remove());
+    const d = video.duration; if (!d) return;
+    for (const c of current()) if (c.t != null)
+      tr.append(el('b', { class: (c.role === 'team' ? 'team ' : '') + (c.resolved ? 'done' : ''), style: 'left:' + Math.min(100, Number(c.t) / d * 100) + '%', title: clock(c.t) + ' ' + c.author, role: 'button', tabindex: '0', 'aria-label': 'Comment at ' + clock(c.t), onclick: () => jump(c) }));
+  }
+  function row(c) {
+    return el('div', { class: 'c' + (hit === c.id ? ' hit' : '') + (c.resolved ? ' done' : ''), id: 'c-' + c.id }, [
+      el('div', { class: 'meta' }, [
+        c.t != null ? el('button', { class: 'chip', type: 'button', text: clock(c.t), onclick: () => jump(c) }) : el('span', { class: 'chip', text: 'General' }),
+        el('span', { text: c.author }), c.role === 'team' ? el('span', { class: 'tag', text: 'Team' }) : null,
+        c.resolved ? el('span', { text: 'Done' }) : null]),
+      el('div', { class: 'body', text: c.body })]);
+  }
+  function drawList() {
+    const list = document.getElementById('list'), cur = current(), old = data.comments.filter((c) => c.version !== data.video.version);
+    const kids = cur.map(row);
+    if (!cur.length) kids.push(el('p', { class: 'muted small', text: 'No comments yet.' }));
+    if (old.length) { kids.push(el('p', { class: 'old', text: 'From earlier versions' })); old.forEach((c) => kids.push(row(c))); }
+    list.replaceChildren(...kids);
+  }
+  function drawBar() {
+    const v = data.video, bar = document.getElementById('bar');
+    document.getElementById('add').hidden = false;
+    if (v.status === 'waiting') {
+      bar.replaceChildren(el('div', { class: 'row' }, [
+        el('button', { class: 'btn warn', type: 'button', text: 'Request changes', onclick: () => decide('changes') }),
+        el('button', { class: 'btn ok', type: 'button', text: 'Approve', onclick: () => decide('approved') })]));
+    } else {
+      const who = v.decided_by ? v.decided_by + ' ' : 'You ';
+      bar.replaceChildren(el('div', { class: 'done-box ' + v.status, text: v.status === 'approved'
+        ? who + 'approved this video on ' + day(v.decided_at) + '. Thank you!'
+        : who + 'asked for changes on ' + day(v.decided_at) + '. We will send a new version.' }));
+    }
+  }
+
+  function sheet(title, kids, okText, okClass, onOk) {
+    const err = el('div', { class: 'err', role: 'alert' });
+    const ok = el('button', { class: 'btn ' + okClass, type: 'button', text: okText });
+    const close = () => bg.remove();
+    const bg = el('div', { class: 'sheet-bg', onclick: (e) => { if (e.target === bg) close(); } }, [
+      el('div', { class: 'sheet', role: 'dialog', 'aria-label': title }, [el('h2', { text: title, style: 'margin-bottom:12px' }), ...kids, err,
+        el('div', { class: 'row', style: 'justify-content:flex-end' }, [el('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: close }), ok])])]);
+    ok.addEventListener('click', async () => {
+      if (busy) return; err.textContent = ''; busy = true; ok.disabled = true;
+      try { const m = await onOk(); if (m) err.textContent = m; else close(); } catch (e) { err.textContent = 'That did not save. Check your connection and try again.'; }
+      busy = false; ok.disabled = false;
+    });
+    document.body.append(bg);
+    const f = bg.querySelector('textarea,input'); if (f) f.focus();
+  }
+  const nameField = () => { const i = el('input', { type: 'text', id: 'f-name', maxlength: '80', autocomplete: 'name', placeholder: 'Dr. Smith' }); i.value = store.get('vr_name'); return el('div', { class: 'field' }, [el('label', { for: 'f-name', text: 'Your name' }), i]); };
+  function apply(d) { if (d && d.error) return d.error; data = d; refresh(); return null; }
+
+  function compose() {
+    video.pause(); const t = Math.floor(video.currentTime * 10) / 10;
+    const body = el('textarea', { id: 'f-body', maxlength: '2000', placeholder: 'Example: use the other take here' }), nf = nameField();
+    sheet('Comment at ' + clock(t), [el('div', { class: 'field' }, [el('label', { for: 'f-body', text: 'What should change at this moment?' }), body]), nf], 'Save comment', 'primary', async () => {
+      const name = nf.querySelector('input').value.trim();
+      if (!body.value.trim()) return 'Write your comment first.';
+      if (!name) return 'Add your name so the team knows who wrote this.';
+      store.set('vr_name', name);
+      const e = apply(await rpc('vr_comment', { p_token: token, p_t: t, p_body: body.value, p_author: name }));
+      if (e) return 'That did not save. Reload the page and try again.';
+      toast('Comment saved');
+    });
+  }
+  function decide(kind) {
+    const nf = nameField(), mine = current().filter((c) => c.role === 'client').length;
+    const note = el('textarea', { id: 'f-note', maxlength: '2000', placeholder: 'Example: please shorten the ending' });
+    const kids = kind === 'approved'
+      ? [el('p', { class: 'muted', style: 'margin-bottom:12px', text: 'This tells the team the video is final and can be published.' }), nf]
+      : [el('p', { class: 'muted', style: 'margin-bottom:12px', text: mine ? 'Your ' + mine + (mine === 1 ? ' comment goes' : ' comments go') + ' to the team. Add anything else below.' : 'Tell the team what to change.' }),
+         el('div', { class: 'field' }, [el('label', { for: 'f-note', text: mine ? 'Anything else? (optional)' : 'What should change?' }), note]), nf];
+    sheet(kind === 'approved' ? 'Approve this video?' : 'Request changes', kids, kind === 'approved' ? 'Approve' : 'Send to the team', kind === 'approved' ? 'ok' : 'primary', async () => {
+      const name = nf.querySelector('input').value.trim();
+      if (kind === 'changes' && !mine && !note.value.trim()) return 'Write what should change, or add a comment on the video first.';
+      if (!name) return 'Add your name so the team knows who answered.';
+      store.set('vr_name', name);
+      const d = await rpc('vr_decide', { p_token: token, p_decision: kind, p_name: name, p_note: kind === 'changes' ? note.value : null });
+      if (d && d.error === 'already_decided') { await load(false); return null; }
+      const e = apply(d); if (e) return 'That did not save. Reload the page and try again.';
+      toast(kind === 'approved' ? 'Approved. Thank you!' : 'Sent to the team');
+    });
+  }
+
+  if (!token) fail('This link is incomplete', 'Open the full link the team sent you.');
+  else { load(true); setInterval(() => { if (data && !busy && !document.querySelector('.sheet-bg') && !document.hidden) load(false); }, 25000); }
+})();
+</script>
+</body>
+</html>

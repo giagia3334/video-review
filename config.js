@@ -1,0 +1,1 @@
+window.VR={url:"https://rmknhptzrxxwcqzikszu.supabase.co",key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJta25ocHR6cnh4d2Nxemlrc3p1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUxNzIyNzAsImV4cCI6MjExMDc0ODI3MH0.jjCCHFYEMZfSDwm_jhV3yFxLPzMj2TQETvYOzW3ClZM",bucket:"vr-media"};
