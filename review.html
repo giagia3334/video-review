@@ -23,7 +23,7 @@
   let editorName = '';
   const label = (v) => v.stage === 'draft' ? (v.status === 'changes' ? 'Sent back to editor' : 'Waiting for team review') : STATUS[v.status];
   const app = document.getElementById('app');
-  let data = null, video = null, shownFile = null, hit = null, busy = false;
+  let data = null, video = null, shownFile = null, hit = null, busy = false, sibs = [];
 
   const fail = (title, text) => { app.replaceChildren(el('div', { class: 'center' }, [el('div', {}, [el('h1', { text: title }), el('p', { class: 'muted', text })])])); };
 
@@ -36,6 +36,8 @@
         if (l.error) return fail('This link does not work', 'Open the video again from your list.');
         if (mode === 'editor') { editorName = l.name; me = l.name; }
         const v = l.videos.find((x) => x.id === vid); d = v ? { video: v, comments: v.comments } : null;
+        // The team can step through one client's videos without going back to the list.
+        if (mode === 'team' && v) sibs = l.videos.filter((x) => x.client === v.client).sort((a, b) => a.title.localeCompare(b.title)).map((x) => x.id);
       }
       if (!d) return fail('This link does not work', mode === 'client' ? 'Ask the team to send you the review link again.' : 'Open the video again from your list.');
       if (d.not_ready) return fail('This video is not ready yet', 'The team is still working on it. You will get a message when it is ready to review.');
@@ -53,6 +55,12 @@
       el('div', { class: 'rv-head' }, [
         el('div', {}, [el('div', { class: 'muted small', id: 'client' }), el('h1', { id: 'title' })]),
         el('span', { class: 'pill', id: 'pill' })]),
+      mode === 'team' && sibs.length > 1 ? (() => { const i = sibs.indexOf(vid), go = (id) => 'review.html?k=' + encodeURIComponent(tkey) + '&id=' + id;
+        return el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin:0 0 12px' }, [
+          el('a', { class: 'btn sm', href: 'team.html?k=' + encodeURIComponent(tkey) + '&client=' + encodeURIComponent(v.client), text: 'All videos' }),
+          i > 0 ? el('a', { class: 'btn sm', href: go(sibs[i - 1]), text: 'Previous' }) : null,
+          el('span', { class: 'muted small', text: (i + 1) + ' of ' + sibs.length }),
+          i < sibs.length - 1 ? el('a', { class: 'btn sm primary', href: go(sibs[i + 1]), text: 'Next video' }) : null]); })() : null,
       el('div', { class: 'note', id: 'note', hidden: true }),
       el('div', { class: 'rv-grid' }, [
         el('div', {}, [
