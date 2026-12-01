@@ -83,3 +83,5 @@ label{display:block;font-size:13px;color:var(--muted);margin:0 0 4px}
 .state.now{background:#e2f4ea;color:#17694a}.state.next{background:#edf1f3;color:#5f6e77}
 
 .done-box.info{background:#eaf6fb;color:#0f5e7e}
+.btn.sm.primary{background:var(--fg);border-color:var(--fg);color:#fff}
+.btn.sm.primary:hover{background:#0e181d}
