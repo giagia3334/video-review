@@ -20,6 +20,8 @@
   const app = document.getElementById('app');
   const MAX = (window.VR.maxMb || 50) * 1024 * 1024;
   let videos = [], editors = [], prefix = '', filter = 'all', open = {}, busy = false;
+  // The address can carry a client name, so one link opens the page on that client's videos only.
+  let client = new URLSearchParams(location.search).get('client') || 'all';
   const watch = (v) => new URL('review.html?k=' + key + '&id=' + v.id, location.href).href;
   const editorLink = (e) => new URL('editor.html?e=' + e.key, location.href).href;
   // One word for where a video is right now; the filter chips use the same five.
@@ -44,6 +46,10 @@
       el('div', { class: 'row', style: 'justify-content:space-between' }, [
         el('div', {}, [el('h1', { text: 'Video review' }), el('p', { class: 'muted small', text: 'Send a video to a client, then see approvals and comments here.' })]),
         el('button', { class: 'btn primary', type: 'button', text: 'Add a video', onclick: addSheet })]),
+      el('div', { class: 'row', style: 'margin-top:14px;gap:10px;flex-wrap:wrap' }, [
+        el('label', { class: 'small muted', for: 'csel', text: 'Client' }),
+        el('select', { id: 'csel', style: 'font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:99px;background:var(--card);color:var(--fg);max-width:100%', onchange: (e) => { client = e.target.value; const u = new URL(location.href); if (client === 'all') u.searchParams.delete('client'); else u.searchParams.set('client', client); history.replaceState(null, '', u); draw(); } }),
+        el('button', { class: 'btn sm', type: 'button', text: 'Copy link to this view', onclick: async () => toast((await copy(location.href)) ? 'Link copied' : 'Could not copy. Copy the address from the browser.') })]),
       el('div', { class: 'chips', id: 'chips' }),
       el('div', { id: 'list' }),
       el('div', { class: 'panel', style: 'margin-top:20px' }, [
@@ -53,13 +59,19 @@
   }
 
   function draw() {
-    const n = (s) => videos.filter((v) => s === 'all' || cat(v) === s).length;
+    const names = [...new Set(videos.map((v) => v.client))].sort((a, b) => a.localeCompare(b));
+    if (client !== 'all' && !names.includes(client)) client = 'all';
+    document.getElementById('csel').replaceChildren(...[['all', 'All clients (' + videos.length + ')']].concat(names.map((c) => [c, c + ' (' + videos.filter((v) => v.client === c).length + ')'])).map(([val, t]) => { const o = el('option', { value: val, text: t }); o.selected = val === client; return o; }));
+    const base = videos.filter((v) => client === 'all' || v.client === client);
+    const n = (s) => base.filter((v) => s === 'all' || cat(v) === s).length;
     document.getElementById('editors').replaceChildren(...(editors.length ? editors.map((e) => el('div', { class: 'row', style: 'justify-content:space-between' }, [
       el('span', { text: e.name + ' · ' + videos.filter((v) => v.editor === e.name && cat(v) !== 'approved').length + ' open' }),
-      el('button', { class: 'btn sm', type: 'button', text: 'Copy upload link', onclick: async () => toast((await copy(editorLink(e))) ? 'Link for ' + e.name + ' copied' : 'Could not copy the link.') })])) : [el('p', { class: 'muted small', text: 'No editors yet.' })]));
+      el('span', { class: 'row' }, [el('a', { class: 'btn sm', href: editorLink(e), target: '_blank', rel: 'noopener', text: 'Open page' }),
+      el('button', { class: 'btn sm', type: 'button', text: 'Copy upload link', onclick: async () => toast((await copy(editorLink(e))) ? 'Link for ' + e.name + ' copied' : 'Could not copy the link.') })])])) : [el('p', { class: 'muted small', text: 'No editors yet.' })]));
     document.getElementById('chips').replaceChildren(...[['all', 'All']].concat(CATS).map(([k, t]) =>
       el('button', { class: 'fchip', type: 'button', 'aria-pressed': String(filter === k), text: t + ' ' + n(k), onclick: () => { filter = k; draw(); } })));
-    const shown = videos.filter((v) => filter === 'all' || cat(v) === filter);
+    const shown = base.filter((v) => filter === 'all' || cat(v) === filter);
+    if (client !== 'all') shown.sort((a, b) => a.title.localeCompare(b.title));  // one client: by title, so versions of the same video sit together
     const list = document.getElementById('list');
     if (!videos.length) return list.replaceChildren(el('div', { class: 'empty', text: 'No videos yet. Press "Add a video" to send the first one.' }));
     if (!shown.length) return list.replaceChildren(el('div', { class: 'empty', text: 'No videos with this status.' }));
@@ -77,7 +89,7 @@
         el('span', { class: 'pill ' + catPill[cat(v)], text: catLabel(v) })]),
       el('div', { class: 'acts' }, [
         el('a', { class: 'btn sm' + (cat(v) === 'review' ? ' primary' : ''), href: watch(v), target: '_blank', rel: 'noopener', text: cat(v) === 'review' ? 'Review' : 'Watch' }),
-        v.stage === 'client' ? el('button', { class: 'btn sm', type: 'button', text: 'Copy client link', onclick: async () => toast((await copy(link(v))) ? 'Link copied' : 'Could not copy. Open the video and copy its address.') }) : null,
+        v.stage === 'client' ? el('button', { class: 'btn sm' + (cat(v) === 'client' ? ' primary' : ''), type: 'button', text: 'Copy client link', onclick: async () => toast((await copy(link(v))) ? 'Link copied' : 'Could not copy. Open the video and copy its address.') }) : null,
         v.stage === 'client' ? el('a', { class: 'btn sm', href: link(v), target: '_blank', rel: 'noopener', text: 'Open as client' }) : null,
         el('button', { class: 'btn sm', type: 'button', text: (open[v.id] ? 'Hide' : 'Show') + ' comments (' + cur.length + (todo ? ', ' + todo + ' open' : '') + ')', onclick: () => { open[v.id] = !open[v.id]; draw(); } }),
         el('button', { class: 'btn sm', type: 'button', text: 'Upload new version', onclick: () => versionSheet(v) }),

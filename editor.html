@@ -38,7 +38,7 @@
     app.replaceChildren(
       el('div', { class: 'brandbar' }, [el('img', { src: 'logo.svg', alt: 'Attention Driven Marketing' }), el('span', { class: 'eyebrow', text: 'Editor' })]),
       el('div', { class: 'row', style: 'justify-content:space-between' }, [
-        el('div', {}, [el('h1', { text: me + ' drafts' }), el('p', { class: 'muted small', text: 'Upload a draft here. The team reviews it, then it goes to the client.' })]),
+        el('div', {}, [el('h1', { text: me + '\'s drafts' }), el('p', { class: 'muted small', text: 'Upload a draft here. The team reviews it, then it goes to the client.' })]),
         el('button', { class: 'btn primary', type: 'button', text: 'Upload a draft', onclick: addSheet })]),
       el('div', { id: 'list', style: 'margin-top:16px' }));
   }

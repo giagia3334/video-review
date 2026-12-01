@@ -74,5 +74,18 @@
   }
   const store = { get: (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
   const STATUS = { waiting: 'Waiting for review', approved: 'Approved', changes: 'Changes requested' };
+  // Night mode: follows the device until the person picks one; the pick is remembered on this device.
+  const root = document.documentElement, saved = store.get('vr_theme');
+  if (saved === 'dark' || saved === 'light') root.setAttribute('data-theme', saved);
+  const isDark = () => root.getAttribute('data-theme') ? root.getAttribute('data-theme') === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  function addThemeButton() {
+    const bar = document.querySelector('.brandbar'); if (!bar || bar.querySelector('.theme')) return;
+    const b = el('button', { class: 'theme', type: 'button' });
+    const paint = () => { b.textContent = isDark() ? 'Day mode' : 'Night mode'; };
+    b.addEventListener('click', () => { const t = isDark() ? 'light' : 'dark'; root.setAttribute('data-theme', t); store.set('vr_theme', t); paint(); });
+    paint();
+    const right = el('div', { class: 'right' }); while (bar.children.length > 1) right.append(bar.children[1]); right.append(b); bar.append(right);
+  }
+  new MutationObserver(addThemeButton).observe(document.body, { childList: true, subtree: true }); addThemeButton();
   window.vr = { rpc, fileUrl, upload, clock, day, el, toast, copy, store, STATUS };
 })();
